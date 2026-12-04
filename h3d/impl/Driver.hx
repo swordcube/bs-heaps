@@ -37,7 +37,7 @@ typedef Query = h3d.impl.DX12Driver.QueryData;
 typedef DriverImpl = DX12Driver;
 #elseif hldx
 typedef GPUBuffer = dx.Resource;
-typedef Texture = { res : dx.Resource, view : dx.Driver.ShaderResourceView, ?depthView : dx.Driver.DepthStencilView, ?readOnlyDepthView : dx.Driver.DepthStencilView, rt : Array<dx.Driver.RenderTargetView>, ?views : Array<dx.Driver.ShaderResourceView> };
+typedef Texture = { res : dx.Resource, view : dx.Driver.ShaderResourceView, ?depthView : dx.Driver.DepthStencilView, ?readOnlyDepthView : dx.Driver.DepthStencilView, ?writableStencilView : dx.Driver.DepthStencilView, rt : Array<dx.Driver.RenderTargetView>, ?views : Array<dx.Driver.ShaderResourceView> };
 typedef Query = {};
 typedef DriverImpl = Driver;
 #elseif usesys
@@ -213,7 +213,11 @@ class Driver {
 		return null;
 	}
 
-	public function warmupShader( shader : hxsl.RuntimeShader ) {
+	/**
+		Compiles the shader and/or creates its pipelines from the pipeline config cache : the two can be done by
+		different threads. Creating the pipelines compiles the shader first if needed.
+	**/
+	public function warmupShader( shader : hxsl.RuntimeShader, compile = true, pipelines = true ) {
 	}
 
 	function logImpl( str : String ) {
@@ -324,6 +328,26 @@ class Driver {
 	public function allocInstanceBuffer( b : h3d.impl.InstanceBuffer, bytes : haxe.io.Bytes ) {
 	}
 
+	public function getTextureMemSize( t : h3d.mat.Texture ) {
+		if( t.isPlaceholder )
+			return 4; // 1x1 pixel
+		var size = 0;
+		for( i in t.residentMip...t.mipLevels ) {
+			var w = t.width >> i; if( w == 0 ) w = 1;
+			var h = t.height >> i; if( h == 0 ) h = 1;
+			size += hxd.Pixels.calcDataSize(w,h,t.format);
+		}
+		return size * t.layerCount;
+	}
+
+	public function getBufferMemSize( b : h3d.Buffer ) {
+		return b.getMemSize();
+	}
+
+	public function getInstanceBufferMemSize( b : h3d.impl.InstanceBuffer ) {
+		return b.data == null ? 0 : b.maxCommandCount * InstanceBuffer.ELEMENT_SIZE;
+	}
+
 	public function uploadInstanceBufferBytes(b : h3d.impl.InstanceBuffer, startVertex : Int, vertexCount : Int, buf : haxe.io.Bytes, bufPos : Int ) {
 	}
 
@@ -355,6 +379,14 @@ class Driver {
 	}
 
 	public function readBufferBytesAsync( b : Buffer, startVertex : Int, vertexCount : Int, buf : haxe.io.Bytes, bufPos : Int, callback : Void -> Void ) {
+	}
+
+	/**
+		GPU copy of `vertexCount` elements of `from`, or of the whole buffer if -1 (buffers of the same size only).
+		Returns false if not supported by the driver or on a size mismatch.
+	**/
+	public function copyBuffer( from : Buffer, to : Buffer, fromVertex = 0, toVertex = 0, vertexCount = -1 ) : Bool {
+		return false;
 	}
 
 	/**
