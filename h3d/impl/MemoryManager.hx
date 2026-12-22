@@ -24,6 +24,7 @@ class MemoryManager {
 
 	static inline var SIZE = 65532;
 	static var ALL_FLAGS = Type.allEnums(Buffer.BufferFlag);
+	static var INSTANCE_START_FMT = hxd.BufferFormat.make([{ name : "Batch_Start", type : DFloat }]);
 
 	@:allow(h3d)
 	var driver : Driver;
@@ -34,6 +35,7 @@ class MemoryManager {
 	var quadIndexes16 : Indexes;
 	var triIndexes32 : Indexes;
 	var quadIndexes32 : Indexes;
+	var instanceStarts : Buffer;
 	public var bufferMemory(default, null) : Float = 0;
 	public var texMemory(default, null) : Float = 0;
 
@@ -88,7 +90,7 @@ class MemoryManager {
 		Might be called several times if we need to allocate a lot of memory
 	**/
 	public dynamic function garbage() {
-		if( !cleanTextures(false) ) cleanTextures(true);
+		if( !hxd.impl.Allocator.get().garbage() && !cleanTextures(false) ) cleanTextures(true);
 	}
 
 	public function getTriIndexes( vertices : Int ) {
@@ -132,6 +134,20 @@ class MemoryManager {
 			quadIndexes32.uploadBytes(bytes,0,sz);
 		}
 		return quadIndexes32;
+	}
+
+	public function getInstanceStarts( count : Int ) {
+		if( instanceStarts == null || instanceStarts.isDisposed() || instanceStarts.vertices < count ) {
+			if( instanceStarts != null )
+				instanceStarts.dispose();
+			count = hxd.impl.Allocator.roundPOT(count);
+			var bytes = haxe.io.Bytes.alloc(count << 2);
+			for( i in 0...count )
+				bytes.setFloat(i << 2, i);
+			instanceStarts = new Buffer(count, INSTANCE_START_FMT);
+			instanceStarts.uploadBytes(bytes, 0, count);
+		}
+		return instanceStarts;
 	}
 
 	// ------------------------------------- BUFFERS ------------------------------------------
@@ -214,7 +230,7 @@ class MemoryManager {
 				autoDisposeGpuFreeMB = -1;
 				return;
 			}
-			if( (stats.free/(1024*1024)) > autoDisposeGpuFreeMB || !cleanTextures(false) )
+			if( (stats.free/(1024*1024)) > autoDisposeGpuFreeMB || (!hxd.impl.Allocator.get().garbage(autoDisposeKeepTime) && !cleanTextures(false)) )
 				lastAutoDispose = hxd.Timer.frameCount; // wait a bit
 		}
 	}
@@ -272,10 +288,12 @@ class MemoryManager {
 		if( quadIndexes16 != null ) quadIndexes16.dispose();
 		if( triIndexes32 != null ) triIndexes32.dispose();
 		if( quadIndexes32 != null ) quadIndexes32.dispose();
+		if( instanceStarts != null ) instanceStarts.dispose();
 		triIndexes16 = null;
 		quadIndexes16 = null;
 		triIndexes32 = null;
 		quadIndexes32 = null;
+		instanceStarts = null;
 		for( t in textures.copy() )
 			t.dispose();
 		for( b in buffers.copy() )

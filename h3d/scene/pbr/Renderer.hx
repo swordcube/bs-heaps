@@ -274,7 +274,7 @@ class Renderer extends h3d.scene.Renderer {
 
 	public function buildHZB(max : Bool, name : String) : h3d.mat.Texture {
 		var hzbTarget = allocTarget(name, false, 1, R32F, [Target, Writable, MipMapped, ManualMipMapGen]);
-		var hzbTargetCopy = allocTarget(name + "Copy", false, 1, R32F, [Target, Writable, MipMapped, ManualMipMapGen]);
+		var hzbTargetCopy = allocTransientTarget(name + "Copy", false, 1, R32F, [Target, Writable, MipMapped, ManualMipMapGen]);
 		var depth = textures.albedo.depthBuffer;
 		var width = textures.depth.width;
 		var height = textures.depth.height;
@@ -314,6 +314,7 @@ class Renderer extends h3d.scene.Renderer {
 		}
 		hzbTarget.startingMip = 0;
 		hzbTargetCopy.startingMip = 0;
+		releaseTransientTarget(hzbTargetCopy);
 		return hzbTarget;
 	}
 
@@ -703,11 +704,12 @@ class Renderer extends h3d.scene.Renderer {
 		ctx.setGlobal("translucency", textures.translucency);
 		ctx.setGlobal("global.time", ctx.time);
 		ctx.setGlobal("DIFFUSE_ONLY", renderMode == LightProbe);
-		if(ctx.camera != null){
-			ctx.setGlobal("camera.position", ctx.camera.pos);
-			ctx.setGlobal("camera.inverseViewProj", ctx.camera.getInverseViewProj());
-			ctx.setGlobal("camera.inverseView", ctx.camera.getInverseView());
-		}
+	}
+
+	override function beginRender() {
+		if( ctx.computingStatic )
+			return;
+		beginPbr();
 	}
 
 	function beginPbr() {
@@ -860,7 +862,6 @@ class Renderer extends h3d.scene.Renderer {
 	}
 
 	override function render() {
-		beginPbr();
 		setTarget(textures.depth);
 		ctx.engine.clearF(new h3d.Vector4(getDepthClearValue()));
 

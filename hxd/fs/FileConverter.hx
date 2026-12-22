@@ -7,7 +7,7 @@ typedef ConvertConfig = {
 	var rules : Array<ConvertRule>;
 }
 
-typedef ConvertRule = { pt : ConvertPattern, cmd : ConvertCommand, priority : Int, version : Int };
+typedef ConvertRule = { pt : ConvertPattern, cmd : ConvertCommand, priority : Int, version : Int, replaceExt : Bool };
 
 enum ConvertPattern {
 	Filename( name : String );
@@ -39,6 +39,8 @@ class FileConverter {
 	// Date implementation has a second resolution on some platforms.
 	public static final FILE_TIME_PRECISION = 1000;
 	public static var CACHE_SAVE_MAX_PENDING = 50;
+	/** Cache save delay in seconds. If > 0, call flushCache() before exit. **/
+	public static var CACHE_SAVE_DELAY = 0.;
 
 	public var configuration(default,null) : String;
 
@@ -118,6 +120,7 @@ class FileConverter {
 		var def = Reflect.field(obj,"fs.convert");
 		var conf = Reflect.field(obj,"fs.convert."+configuration);
 		var merge = mergeRec(def, conf);
+		var sameOut = new Map<String,Array<ConvertRule>>();
 		for( f in Reflect.fields(merge) ) {
 			var v : Dynamic = Reflect.field(merge,f);
 			var cmd = makeCommmand(v);
@@ -133,8 +136,18 @@ class FileConverter {
 				Filename(f);
 			var destExt = v is String ? v : v.convert;
 			var version = versions.get(destExt) ?? 0;
-			cfg.rules.push({ pt : pt, cmd : cmd.cmd, priority : cmd.priority, version : version });
+			var rule = { pt : pt, cmd : cmd.cmd, priority : cmd.priority, version : version, replaceExt : pt.match(Ext(_)) };
+			cfg.rules.push(rule);
+			if( rule.replaceExt && cmd.cmd.paramsStr == null && cmd.cmd.then == null ) {
+				var a = sameOut.get(destExt);
+				if( a == null ) sameOut.set(destExt, a = []);
+				a.push(rule);
+			}
 		}
+		// keep the source extension when several extensions are converted to the same output (X.fx and X.prefab)
+		for( a in sameOut )
+			if( a.length > 1 )
+				for( r in a ) r.replaceExt = false;
 		cfg.rules.sort(sortByRulePiority);
 		return cfg;
 	}
@@ -286,7 +299,7 @@ class FileConverter {
 		if( rule == null || rule.cmd.conv == null )
 			return;
 		e.file = e.file.substr(baseDir.length);
-		runConvert(e, rule.cmd, rule.version, rule.pt.match(Ext(_)));
+		runConvert(e, rule.cmd, rule.version, rule.replaceExt);
 	}
 
 	function runConvert( e : LocalFileSystem.LocalEntry, cmd : ConvertCommand, version : Int, replaceExt : Bool = false ) {
@@ -369,7 +382,7 @@ class FileConverter {
 				syncCache(true);
 			} else if( !cacheSaveScheduled ) {
 				cacheSaveScheduled = true;
-				haxe.Timer.delay(() -> syncCache(true), 0);
+				haxe.Timer.delay(() -> syncCache(true), Std.int(CACHE_SAVE_DELAY * 1000));
 			}
 		}
 
@@ -461,6 +474,11 @@ class FileConverter {
 		}
 		if( prev ) hxd.System.timeoutTick();
 		hxd.System.allowTimeout = prev;
+	}
+
+	public function flushCache() {
+		if( cacheChanges.length > 0 )
+			syncCache(true);
 	}
 
 	function syncCache( saveToFile : Bool ) {
